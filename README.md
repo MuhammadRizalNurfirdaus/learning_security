@@ -1,6 +1,6 @@
 # learning_security
 
-Dua skrip untuk belajar paket TCP SYN dan memantau status HTTP(S), dengan jumlah pengujian terbatas.
+Dua skrip untuk belajar paket TCP SYN dan memantau status HTTP(S). Monitor mendukung jumlah request tertentu atau pemantauan terus-menerus sampai Anda menghentikannya.
 
 ## Instalasi
 
@@ -133,6 +133,8 @@ Pengiriman raw packet memerlukan izin root/administrator dan dukungan jaringan s
 
 ## Monitor HTTP(S)
 
+Gunakan `--url` untuk memilih layanan yang ingin dipantau.
+
 ### Contoh lengkap dengan dua terminal
 
 Di terminal pertama, masuk ke direktori proyek dan jalankan server lokal. Contoh ini membagikan isi folder `tests/` melalui loopback:
@@ -162,6 +164,20 @@ Tiga request dengan opsi pendek dan timeout dua detik:
 ```sh
 python monitor.py --url http://127.0.0.1:8000/ -n 3 --timeout 2
 ```
+
+Jumlah request dapat melebihi 100. Contoh 500 request:
+
+```sh
+python monitor.py --url http://127.0.0.1:8000/ --count 500 --timeout 5
+```
+
+Pemantauan lokal tanpa batas jumlah request:
+
+```sh
+python monitor.py --url http://127.0.0.1:8000/ --count 0 --timeout 5
+```
+
+Mode `--count 0` menampilkan `unlimited` pada progres. Monitor tetap memberi jeda satu detik setelah tiap request, menyimpan statistik ringkas, dan mencetak laporan parsial saat Anda menekan `Ctrl+C`.
 
 URL dengan query string, memakai tanda kutip agar shell mempertahankan karakter `&`:
 
@@ -207,8 +223,8 @@ Monitor menampilkan error koneksi, satu kegagalan, dan distribusi `FAILED: 1`. J
 
 | Opsi `monitor.py` | Kegunaan | Nilai |
 | --- | --- | --- |
-| `--url` | URL layanan | Wajib, `http://` atau `https://`, tanpa kredensial |
-| `-n`, `--count` | Jumlah request | 1–100, default 1 |
+| `--url` | URL layanan yang ingin dipantau | Opsional, `http://` atau `https://`, tanpa kredensial |
+| `-n`, `--count` | Jumlah request | Bilangan bulat positif tanpa batas maksimum; `0` berjalan sampai Ctrl+C; default 1 |
 | `--timeout` | Timeout koneksi/pembacaan | Lebih dari 0 sampai 60 detik, default 5 |
 | `-h`, `--help` | Tampilkan bantuan | Tanpa request |
 

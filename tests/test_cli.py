@@ -9,7 +9,7 @@ import sys
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import requests
 from scapy.all import IP, TCP
@@ -237,6 +237,49 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(report_value(output, "Successful Requests"), "3")
         self.assertEqual(report_value(output, "Failed Requests"), "0")
 
+    def test_default_target_uses_configured_https_domain(self):
+        def local_request(session, method, url, **options):
+            self.assertEqual(url, "https://subtrack-teal-theta.vercel.app:443/")
+            return self.request(session, method, self.url + "/configured", **options)
+
+        with patch("requests.sessions.Session.request", autospec=True, side_effect=local_request):
+            code, output, error = run_cli("monitor.py")
+        self.assertEqual(code, 0, error)
+        self.assertEqual(self.server.paths, ["/configured"])
+        self.assertEqual(report_value(output, "Target"), "https://subtrack-teal-theta.vercel.app:443/")
+        self.assertEqual(report_value(output, "Total Requests"), "1")
+        self.assertEqual(report_value(output, "Successful Requests"), "1")
+
+    def test_request_count_can_exceed_one_hundred(self):
+        code, output, error = self.run_monitor("--url", self.url + "/ok", "--count", "101")
+        self.assertEqual(code, 0, error)
+        self.assertEqual(len(self.server.paths), 101)
+        self.assertEqual(report_value(output, "Total Requests"), "101")
+        self.assertEqual(report_value(output, "Successful Requests"), "101")
+
+    def test_zero_count_continues_until_interrupted_with_partial_results(self):
+        self.server.statuses = iter((200, 503, 200))
+
+        def interrupt_after_three(session, method, url, **options):
+            self.assertEqual(url, self.url + "/ok")
+            if len(self.server.paths) == 3:
+                raise KeyboardInterrupt
+            return self.request(session, method, url, **options)
+
+        with (
+            patch("requests.sessions.Session.request", autospec=True, side_effect=interrupt_after_three),
+            patch("time.sleep") as pause,
+        ):
+            code, output, error = run_cli("monitor.py", "--url", self.url + "/ok", "--count", "0")
+        self.assertEqual(code, 130, error)
+        self.assertEqual(self.server.paths, ["/ok", "/ok", "/ok"])
+        self.assertEqual(report_value(output, "Total Requests"), "3")
+        self.assertEqual(report_value(output, "Successful Requests"), "2")
+        self.assertEqual(report_value(output, "Failed Requests"), "1")
+        self.assertIn("unlimited", output)
+        self.assertIn("TEST INTERRUPTED", output)
+        self.assertEqual(pause.call_args_list, [call(1), call(1), call(1)])
+
     def test_http_errors_are_counted_as_failed_requests(self):
         self.server.statuses = iter((200, 204, 404, 500))
         code, output, _ = self.run_monitor("--url", self.url + "/mixed", "-n", "4")
@@ -305,13 +348,12 @@ class MonitorTests(unittest.TestCase):
 
     def test_invalid_arguments_fail_before_any_request(self):
         cases = (
-            (),
+            ("--url", ""),
             ("--url", "file:///etc/passwd"),
             ("--url", "http://"),
             ("--url", "http://127.0.0.1:65536/"),
             ("--url", "http://user:password@127.0.0.1/"),
-            ("--url", self.url + "/", "--count", "0"),
-            ("--url", self.url + "/", "--count", "101"),
+            ("--url", self.url + "/", "--count", "-1"),
             ("--url", self.url + "/", "--timeout", "0"),
             ("--url", self.url + "/", "--timeout", "nan"),
             ("--url", self.url + "/", "--timeout", "inf"),

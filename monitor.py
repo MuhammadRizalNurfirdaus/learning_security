@@ -6,15 +6,28 @@ import time
 from urllib.parse import urlsplit
 
 
+TARGET_DOMAIN = "subtrack-teal-theta.vercel.app"
+# Reference IPs; HTTPS requests use the domain for certificate verification.
+TARGET_IPS = [
+    "64.29.17.131",
+    "216.198.79.131",
+]
+TARGET_PORT = 443
+PROTOCOL = "HTTPS"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Monitor HTTP(S) status and response-header latency.")
-    parser.add_argument("--url", required=True, help="HTTP(S) URL to monitor")
-    parser.add_argument("-n", "--count", type=int, default=1, help="request count (1–100, default: 1)")
+    parser.add_argument(
+        "--url", default=f"{PROTOCOL.lower()}://{TARGET_DOMAIN}:{TARGET_PORT}/",
+        help="HTTP(S) URL to monitor (default: %(default)s)",
+    )
+    parser.add_argument("-n", "--count", type=int, default=1, help="request count (0: unlimited, default: 1)")
     parser.add_argument("--timeout", type=float, default=5, help="connect/read timeout in seconds (0–60, default: 5)")
     args = parser.parse_args(argv)
 
-    if not 1 <= args.count <= 100:
-        parser.error("count must be between 1 and 100")
+    if args.count < 0:
+        parser.error("count must be 0 (unlimited) or a positive integer")
     if not math.isfinite(args.timeout) or not 0 < args.timeout <= 60:
         parser.error("timeout must be a finite number greater than 0 and at most 60")
     try:
@@ -48,14 +61,16 @@ def main(argv=None):
     minimum_latency = math.inf
     maximum_latency = 0
     interrupted = False
+    current = 0
+    planned_requests = args.count or "unlimited"
 
     print("HTTP(S) PERFORMANCE MONITOR")
     print(f"Target: {args.url}")
-    print(f"Planned Requests: {args.count} | Timeout: {args.timeout}s | Interval: 1s")
+    print(f"Planned Requests: {planned_requests} | Timeout: {args.timeout}s | Interval: 1s")
     start_time = time.perf_counter()
     try:
-        for index in range(args.count):
-            if index:
+        while args.count == 0 or current < args.count:
+            if current:
                 time.sleep(1)
             try:
                 request_start = time.perf_counter()
@@ -80,7 +95,7 @@ def main(argv=None):
             average = total_latency / responses if responses else 0
             rps = current / elapsed if elapsed > 0 else 0
             print(
-                f"Request: {current}/{args.count} | Status: {status} | "
+                f"Request: {current}/{planned_requests} | Status: {status} | "
                 f"Success: {success} | Failed: {current - success} | "
                 f"Avg: {average:.2f} ms | RPS: {rps:.2f}",
                 flush=True,
